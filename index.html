@@ -1,0 +1,191 @@
+ 
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamasat Beauty Center & Spa</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f0e5;color:#68533b;font:17px system-ui}
+main{max-width:680px;margin:auto;padding:22px}
+header{text-align:center;padding:30px 0}
+h1{font-family:Georgia,serif;color:#a18448;font-size:42px;margin:0}
+section{background:#fffdf7;border:1px solid #dfcfad;border-radius:20px;padding:20px;margin:14px 0}
+button,input,select{font:inherit;border-radius:12px;padding:12px;border:1px solid #cdbb96;margin:5px 0}
+button{background:#a18448;color:white;cursor:pointer}
+input,select{max-width:100%;background:#fffdf7}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav button{flex:1}
+small{display:block;color:#89785e}
+article{padding:12px;border-bottom:1px solid #e6dac5}
+.done{color:#999;background:#eee}
+.num{font-size:55px;text-align:center;color:#a18448}
+a{color:#886b37}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Lamasat</h1>
+Beauty Center & Spa
+<p>لمسات للجمال والسبا</p>
+<small id="dhikr"></small>
+</header>
+<section>
+<strong>نسخة تجريبية</strong>
+<small>البيانات محلية وغير متزامنة بين الأجهزة</small>
+</section>
+<nav>
+<button onclick="go('customer')">العميلات</button>
+<button onclick="go('staff')">الموظفات</button>
+<button onclick="go('admin')">الإدارة</button>
+</nav>
+<div id="app"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const key='lamasat-demo-v3';
+let db=JSON.parse(localStorage.getItem(key)||'{"staff":[],"tickets":[]}');
+let mode='customer',sid='',mine=localStorage.getItem('lamasat-mine'),audio=null,last='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function save(){
+localStorage.setItem(key,JSON.stringify(db));
+render();
+}
+function go(m){mode=m;render()}
+function selectStaff(v){sid=v;render()}
+function add(){
+let n=$('name').value.trim();
+if(n){
+db.staff.push({id:crypto.randomUUID(),name:n,next:1});
+save();
+}}
+function list(){
+return db.tickets.filter(t=>t.staff===sid).sort((a,b)=>a.order-b.order);
+}
+function join(){
+if(db.tickets.some(t=>t.id===mine&&t.state!=='done'))return;
+let s=db.staff.find(s=>s.id===sid);
+if(!s)return;
+mine=crypto.randomUUID();
+localStorage.setItem('lamasat-mine',mine);
+db.tickets.push({id:mine,staff:s.id,num:s.next++,order:Date.now(),state:'wait'});
+save();
+}
+function act(id,state){
+let t=db.tickets.find(t=>t.id===id);
+if(!t)return;
+if(state==='called'&&list().some(x=>['called','serving'].includes(x.state)))return;
+t.state=state;
+if(state==='called')t.until=Date.now()+900000;
+save();
+}
+function arrive(){
+let t=db.tickets.find(t=>t.id===mine);
+if(!t)return;
+if(t.state==='called')t.state='serving';
+else if(t.state==='late'){
+let q=db.tickets.filter(x=>x.staff===t.staff&&x.state==='wait').sort((a,b)=>a.order-b.order);
+t.order=q.length?q[0].order-1:Date.now();
+t.state='wait';
+}
+save();
+}
+function sound(high){
+if(!audio)return;
+let o=audio.createOscillator(),g=audio.createGain();
+o.frequency.value=high?880:440;
+o.connect(g);
+g.connect(audio.destination);
+g.gain.value=.1;
+o.start();
+o.stop(audio.currentTime+.35);
+}
+function enable(){
+audio=new(window.AudioContext||window.webkitAudioContext)();
+audio.resume();
+sound(false);
+}
+function transfer(id,to){
+let t=db.tickets.find(t=>t.id===id),s=db.staff.find(s=>s.id===to);
+if(t&&s&&t.staff!==to){
+t.staff=to;
+t.num=s.next++;
+t.order=Date.now();
+t.state='wait';
+save();
+}}
+const labels={
+wait:'انتظار',
+called:'حان دورك',
+serving:'جاري الخدمة',
+late:'متأخرة',
+done:'تمت الخدمة ✓'
+};
+function render(){
+if(!sid&&db.staff.length)sid=db.staff[0].id;
+let t=db.tickets.find(t=>t.id===mine);
+if(mode==='customer'&&t&&t.state!=='done')sid=t.staff;
+let q=list();
+let opts=db.staff.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('');
+let h='<section><label>الموظفة </label><select onchange="selectStaff(this.value)">'+opts+'</select></section>';
+if(mode==='admin'){
+h+='<section><h2>إضافة موظفة</h2><input id="name" placeholder="اسم الموظفة"><button onclick="add()">إضافة</button></section>';
+for(let s of db.staff){
+h+=`<section>${esc(s.name)}<small><a href="?staff=${s.id}">رابط الموظفة</a> · <a href="?queue=${s.id}">رابط العميلات</a></small></section>`;
+}}
+if(mode==='customer'){
+let ahead=t?q.filter(x=>x.id!==t.id&&(['called','serving'].includes(x.state)||(x.state==='wait'&&x.order<t.order))).length:0;
+let behind=t?q.filter(x=>x.order>t.order&&x.state==='wait').length:0;
+h+=`<section><button onclick="enable()">تفعيل الصوت</button>${t&&t.state!=='done'?`<div class="num">${t.num}</div><p>${labels[t.state]} — أمامك ${ahead} · خلفك ${behind}</p>${['called','late'].includes(t.state)?'<button onclick="arrive()">وصلت</button>':''}`:'<button onclick="join()">احجزي دورك</button>'}</section>`;
+let signal=t?.state==='called'?'call':t?.state==='wait'&&ahead===3?'near':'';
+if(signal&&signal!==last)sound(signal==='call');
+last=signal;
+}
+h+='<section><h2>قائمة الانتظار</h2>';
+for(let x of q){
+h+=`<article class="${x.state==='done'?'done':''}">رقم ${x.num} — ${labels[x.state]}`;
+if(mode!=='customer'){
+if(x.state==='wait'&&q.find(y=>y.state==='wait')===x)
+h+=` <button onclick="act('${x.id}','called')">نداء</button>`;
+if(x.state==='called')
+h+=` <button onclick="act('${x.id}','serving')">وصلت</button>`;
+if(x.state==='serving')
+h+=` <button onclick="act('${x.id}','done')">✓ إنهاء</button>`;
+if(mode==='admin'&&x.state!=='done')
+h+=` <select onchange="transfer('${x.id}',this.value)"><option>نقل إلى</option>${db.staff.filter(s=>s.id!==sid).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>`;
+}
+h+='</article>';
+}
+$('app').innerHTML=h+'</section>';
+}
+let p=new URLSearchParams(location.search);
+if(p.has('staff')){
+mode='staff';
+sid=p.get('staff');
+}
+if(p.has('queue'))sid=p.get('queue');
+window.addEventListener('storage',()=>{
+db=JSON.parse(localStorage.getItem(key)||'{"staff":[],"tickets":[]}');
+render();
+});
+setInterval(()=>{
+let changed=false;
+for(let t of db.tickets){
+if(t.state==='called'&&Date.now()>=t.until){
+t.state='late';
+changed=true;
+}}
+if(changed)save();
+},1000);
+let dh=['سبحان الله','الحمد لله','الله أكبر','لا إله إلا الله','أستغفر الله','سبحان الله وبحمده'];
+function zik(){
+$('dhikr').textContent=dh[Math.floor(Date.now()/60000)%dh.length];
+}
+zik();
+setInterval(zik,1000);
+render();
+</script>
+</body>
+</html>
